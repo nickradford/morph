@@ -1,4 +1,4 @@
-# Image Morph Tool
+# Morphin' Time!
 
 A web-based tool for creating smooth morphing animations between two images. Generate stunning transitions as GIFs or MP4/WebM videos with customizable settings.
 

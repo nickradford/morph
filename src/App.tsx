@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
@@ -6,12 +7,13 @@ import { Play, Download, Video } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import GIF from 'gif.js'
 import gifWorkerUrl from 'gif.js/dist/gif.worker.js?url'
-import tsWhammy from 'ts-whammy/src/libs'
+
 import {
-  Output,
-  Mp4OutputFormat,
-  BufferTarget,
-  CanvasSource,
+Output,
+Mp4OutputFormat,
+WebMOutputFormat,
+BufferTarget,
+CanvasSource,
   QUALITY_HIGH,
 } from 'mediabunny'
 import heic2any from 'heic2any'
@@ -29,15 +31,13 @@ function App() {
   const [progress, setProgress] = useState(0)
   const [gifFrames, setGifFrames] = useState(30)
   const [gifDuration, setGifDuration] = useState(5)
-  const [nextImageSlot, setNextImageSlot] = useState(1)
+
   const [isDragging, setIsDragging] = useState(false)
   const [videoFormat, setVideoFormat] = useState<'webm' | 'mp4'>('webm')
-
 
     // Assume max resolution 800x600 for estimate
     const width = 800;
     const height = 600;
-    const duration = gifDuration;
     const frames = gifFrames;
 
     const gifBytes = frames * width * height * 0.42; // based on actual 5.7 MB output
@@ -99,7 +99,7 @@ function App() {
         currentSlot = currentSlot === 1 ? 2 : 1
       }
     }
-    setNextImageSlot(currentSlot)
+
   }
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -319,12 +319,7 @@ function App() {
       setProgress(0)
     })
 
-    gif.on('error', (error: any) => {
-      console.error('GIF generation error:', error)
-      setGeneratingGIF(false)
-      setProgress(0)
-      setError('Failed to generate GIF. Please try again.')
-    })
+    
   }
 
   const generateVideo = async () => {
@@ -334,73 +329,51 @@ function App() {
     setProgress(0)
 
     const canvas = canvasRef.current!
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     const frames = gifFrames
     const framerate = gifFrames / gifDuration
 
     // First, draw to set canvas size
     await drawImages(0, 0)
 
-    if (videoFormat === 'mp4') {
-      // Use mediabunny for MP4
-      const output = new Output({
-        format: new Mp4OutputFormat(),
-        target: new BufferTarget(),
-      })
+    const outputFormat = videoFormat === 'mp4' ? new Mp4OutputFormat() : new WebMOutputFormat()
+    const mimeType = videoFormat === 'mp4' ? 'video/mp4' : 'video/webm'
+    const filename = `morph.${videoFormat}`
+    const codec = videoFormat === 'mp4' ? 'avc' : 'vp9'
 
-      const canvasSource = new CanvasSource(canvas, {
-        codec: 'avc',
-        bitrate: QUALITY_HIGH,
-      })
+    const output = new Output({
+      format: outputFormat,
+    target: new BufferTarget(),
+    })
 
-      output.addVideoTrack(canvasSource)
+    const canvasSource = new CanvasSource(canvas, {
+      codec: codec,
+    bitrate: QUALITY_HIGH,
+    })
 
-      await output.start()
+    output.addVideoTrack(canvasSource)
 
-      for (let frame = 0; frame < frames; frame++) {
-        const progressValue = frame / (frames - 1)
-        const opacity1 = 1 - progressValue
-        const opacity2 = progressValue
+    await output.start()
 
-        await drawImages(opacity1, opacity2)
-        const timestamp = frame / framerate
-        const duration = 1 / framerate
-        await canvasSource.add(timestamp, duration)
-        setProgress(((frame + 1) / frames) * 100)
-      }
+    for (let frame = 0; frame < frames; frame++) {
+      const progressValue = frame / (frames - 1)
+    const opacity1 = 1 - progressValue
+    const opacity2 = progressValue
 
-      await output.finalize()
-      const buffer = output.target.buffer
-      const blob = new Blob([buffer], { type: 'video/mp4' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'morph.mp4'
-      a.click()
-    } else {
-      // Use tsWhammy for WebM
-      const images: string[] = []
-
-      for (let frame = 0; frame < frames; frame++) {
-        const progressValue = frame / (frames - 1)
-        const opacity1 = 1 - progressValue
-        const opacity2 = progressValue
-
-        await drawImages(opacity1, opacity2)
-        const dataUrl = canvas.toDataURL('image/webp')
-        if (dataUrl) {
-          images.push(dataUrl)
-        }
-        setProgress(((frame + 1) / frames) * 100)
-      }
-
-      const blob = tsWhammy.fromImageArrayWithOptions(images, { duration: gifDuration })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'morph.webm'
-      a.click()
+    await drawImages(opacity1, opacity2)
+    const timestamp = frame / framerate
+    const duration = 1 / framerate
+      await canvasSource.add(timestamp, duration)
+    setProgress(((frame + 1) / frames) * 100)
     }
+
+    await output.finalize()
+    const buffer = output.target.buffer
+    const blob = new Blob([buffer!], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
 
     setGeneratingVideo(false)
     setProgress(0)
@@ -416,11 +389,11 @@ function App() {
     >
       <div className="max-w-6xl mx-auto px-4">
         <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-4">
-            Image Morph Tool
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-red-500 to-red-600 bg-clip-text text-transparent mb-4">
+            Morphin' Time!
           </h1>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Upload two images and create stunning morphing animations as GIF or video files
+            Add two images and morph them together
           </p>
         </div>
       {error && <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg mb-4 shadow-sm">{error}</div>}
@@ -577,6 +550,7 @@ function App() {
         </Button>
       </div>
       </div>
+      <Analytics />
     </div>
   )
 }
